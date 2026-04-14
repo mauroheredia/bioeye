@@ -3,103 +3,106 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BiomedicEye - Escáner de IA Activo</title>
+    <title>BiomedicEye - Pro y Multiespectral</title>
     
-    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-core"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-webgl"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/face-landmarks-detection"></script>
     
     <style>
         @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=DM+Sans:wght@400;600&display=swap');
         
-        :root { --bg: #0a0d12; --teal: #00d4a8; --amber: #f5a623; --red: #ff4d6d; --text: #e8edf3; --mono: 'IBM Plex Mono', monospace; }
-        body { font-family: 'DM Sans', sans-serif; background: var(--bg); color: var(--text); margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; }
+        :root { --bg: #0a0d12; --teal: #00d4a8; --amber: #f5a623; --red: #ff4d6d; --blue: #4a9eff; --text: #e8edf3; --mono: 'IBM Plex Mono', monospace; }
+        body { font-family: 'DM Sans', sans-serif; background: var(--bg); color: var(--text); margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; overflow-x: hidden; }
         
-        .dashboard { width: 100%; max-width: 600px; padding: 20px; box-sizing: border-box; }
-        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px; }
+        /* Div para el Flash Multiespectral (Cubre toda la pantalla) */
+        #screenFlash { position: fixed; inset: 0; background: transparent; z-index: 9999; pointer-events: none; transition: background 0.05s; display: none; }
+
+        .dashboard { width: 100%; max-width: 600px; padding: 20px; box-sizing: border-box; z-index: 10; position: relative; }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px; }
         .title { font-weight: 600; font-size: 1.2rem; display: flex; align-items: center; gap: 10px; }
-        .status-badge { font-family: var(--mono); font-size: 11px; padding: 4px 10px; border-radius: 20px; border: 1px solid var(--teal); color: var(--teal); background: rgba(0,212,168,0.1); transition: all 0.3s; }
+        .status-badge { font-family: var(--mono); font-size: 11px; padding: 4px 10px; border-radius: 20px; border: 1px solid #7a8fa6; color: #7a8fa6; background: rgba(255,255,255,0.05); transition: all 0.3s; }
         
-        /* Contenedor del Escáner */
+        .hardware-bar { display: flex; gap: 10px; margin-bottom: 15px; }
+        select { flex: 1; padding: 10px; background: #161c24; color: white; border: 1px solid rgba(255,255,255,0.2); border-radius: 8px; font-family: var(--mono); font-size: 12px; outline: none; }
+        
         .scanner-container { position: relative; width: 100%; aspect-ratio: 4/3; background: #000; border-radius: 12px; overflow: hidden; border: 1px solid rgba(255,255,255,0.1); box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
-        video, canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); /* Efecto espejo */ }
+        video, canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+        /* Efecto espejo solo si es cámara frontal (se maneja en JS) */
         
-        /* UI del Escáner */
-        .scan-line { position: absolute; width: 100%; height: 2px; background: var(--teal); box-shadow: 0 0 15px var(--teal); top: 0; animation: scan 2s linear infinite; z-index: 10; opacity: 0.5; }
+        .scan-line { position: absolute; width: 100%; height: 2px; background: var(--teal); box-shadow: 0 0 15px var(--teal); top: 0; animation: scan 2s linear infinite; z-index: 10; opacity: 0.5; display: none; }
         @keyframes scan { 0% { top: 0; } 100% { top: 100%; } }
         .crosshair { position: absolute; inset: 20%; border: 2px dashed rgba(255,255,255,0.2); border-radius: 50%; pointer-events: none; z-index: 5; transition: border-color 0.3s; }
         
-        /* Panel de Métricas */
-        .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-top: 20px; }
-        .metric-card { background: #161c24; border: 1px solid rgba(255,255,255,0.1); padding: 15px; border-radius: 8px; text-align: center; }
+        .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 15px; }
+        .metric-card { background: #161c24; border: 1px solid rgba(255,255,255,0.1); padding: 12px; border-radius: 8px; text-align: center; }
         .m-label { font-family: var(--mono); font-size: 10px; color: #7a8fa6; margin-bottom: 5px; }
-        .m-val { font-family: var(--mono); font-size: 24px; font-weight: 500; transition: color 0.3s; }
+        .m-val { font-family: var(--mono); font-size: 22px; font-weight: 500; transition: color 0.3s; }
         
-        /* Alerta */
-        .alert-box { margin-top: 20px; padding: 15px; border-radius: 8px; background: rgba(245,166,35,0.1); border: 1px solid var(--amber); display: none; }
-        .alert-title { font-weight: 600; color: var(--amber); margin-bottom: 5px; }
-        .alert-msg { font-size: 13px; color: #aaa; }
+        .alert-box { margin-top: 15px; padding: 15px; border-radius: 8px; background: rgba(245,166,35,0.1); border: 1px solid var(--amber); display: none; }
+        .alert-title { font-weight: 600; color: var(--amber); margin-bottom: 5px; font-size: 14px; }
+        .alert-msg { font-size: 12px; color: #ccc; line-height: 1.4; font-family: var(--mono); }
         
-        /* Controles */
-        .controls { margin-top: 20px; display: flex; gap: 10px; width: 100%; }
-        button { flex: 1; padding: 12px; background: #1e2633; color: white; border: 1px solid rgba(255,255,255,0.2); border-radius: 8px; font-family: var(--mono); cursor: pointer; transition: 0.2s; }
-        button:hover { background: rgba(0,212,168,0.2); border-color: var(--teal); }
+        .controls { margin-top: 15px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        button { padding: 12px; background: #1e2633; color: white; border: 1px solid rgba(255,255,255,0.2); border-radius: 8px; font-family: var(--mono); font-size: 11px; cursor: pointer; transition: 0.2s; text-transform: uppercase; letter-spacing: 0.05em; }
+        button:hover:not(:disabled) { background: rgba(0,212,168,0.2); border-color: var(--teal); }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-spectral { grid-column: span 2; background: rgba(74,158,255,0.1); border-color: var(--blue); color: var(--blue); }
+        .btn-spectral:hover:not(:disabled) { background: var(--blue); color: #fff; }
     </style>
 </head>
 <body>
 
+<div id="screenFlash"></div>
+
 <div class="dashboard">
     <div class="header">
-        <div class="title">👁️ BiomedicEye AI</div>
-        <div id="status" class="status-badge">Iniciando Motores...</div>
+        <div class="title">👁️ BiomedicEye Pro</div>
+        <div id="status" class="status-badge">Inicializando...</div>
+    </div>
+
+    <div class="hardware-bar">
+        <select id="cameraSelector"></select>
     </div>
 
     <div class="scanner-container">
         <video id="video" playsinline autoplay muted></video>
         <canvas id="output-canvas"></canvas>
-        <div class="scan-line" id="scanLine" style="display:none;"></div>
+        <div class="scan-line" id="scanLine"></div>
         <div class="crosshair" id="crosshair"></div>
     </div>
 
     <div class="metrics">
-        <div class="metric-card">
-            <div class="m-label">Cromatismo L*</div>
-            <div class="m-val" id="val-l">--</div>
-        </div>
-        <div class="metric-card">
-            <div class="m-label">Anemia (a*)</div>
-            <div class="m-val" id="val-a">--</div>
-        </div>
-        <div class="metric-card">
-            <div class="m-label">Ictericia (b*)</div>
-            <div class="m-val" id="val-b">--</div>
-        </div>
+        <div class="metric-card"><div class="m-label">Luz L*</div><div class="m-val" id="val-l">--</div></div>
+        <div class="metric-card"><div class="m-label">a* (Anemia)</div><div class="m-val" id="val-a">--</div></div>
+        <div class="metric-card"><div class="m-label">b* (Hígado)</div><div class="m-val" id="val-b">--</div></div>
     </div>
 
     <div class="alert-box" id="alertBox">
-        <div class="alert-title" id="alertTitle">⚠️ Anomalía Detectada</div>
-        <div class="alert-msg" id="alertMsg">Se requiere análisis biomédico profundo.</div>
+        <div class="alert-title" id="alertTitle">⚠️ Análisis Clínico</div>
+        <div class="alert-msg" id="alertMsg">Evaluando parámetros...</div>
     </div>
 
     <div class="controls">
-        <button onclick="startAutoScan()" id="btnScan" disabled>Iniciar Escaneo Inteligente</button>
-        <button onclick="resetSystem()">Reset</button>
+        <button onclick="startAutoScan()" id="btnScan" disabled>▶ Activar IA</button>
+        <button onclick="resetSystem()">⏹ Reset</button>
+        <button onclick="triggerSpectralScan()" id="btnSpectral" class="btn-spectral" disabled>⚡ Escaneo Multiespectral</button>
     </div>
 </div>
 
 <script>
-    // Configuración Biomédica
-    const UMBRAL_ICTERICIA = 4.5; // Si b* supera esto, hay amarillo anormal
-    const UMBRAL_ANEMIA = 10.0;   // Si a* baja de esto, falta rojo (hemoglobina)
-    
-    // Variables de estado
-    let detector, video, canvas, ctx;
+    // --- PARÁMETROS CLÍNICOS ---
+    const UMBRAL_ICTERICIA = 4.5; 
+    const UMBRAL_ANEMIA = 10.0;   
+
+    // --- VARIABLES GLOBALES ---
+    let detector, video, canvas, ctx, currentStream;
     let isScanning = false;
     let scanFrames = 0;
     let historyL = [], historyA = [], historyB = [];
-    
-    // 1. Matemáticas Duras: RGB a CIELAB
-    // (Necesario para que la luz del hospital no engañe a la cámara)
+    const screenFlash = document.getElementById('screenFlash');
+    const cameraSelector = document.getElementById('cameraSelector');
+
+    // 1. MATEMÁTICA CIELAB
     function rgbToLab(r, g, b) {
         let r_l = r / 255, g_l = g / 255, b_l = b / 255;
         r_l = r_l > 0.04045 ? Math.pow((r_l + 0.055) / 1.055, 2.4) : r_l / 12.92;
@@ -110,175 +113,231 @@
         let y = (r_l * 0.2126 + g_l * 0.7152 + b_l * 0.0722) * 100;
         let z = (r_l * 0.0193 + g_l * 0.1192 + b_l * 0.9505) * 100;
 
-        // Iluminante D65 (Luz de día)
         x /= 95.047; y /= 100.000; z /= 108.883;
 
         x = x > 0.008856 ? Math.pow(x, 1/3) : (7.787 * x) + (16 / 116);
         y = y > 0.008856 ? Math.pow(y, 1/3) : (7.787 * y) + (16 / 116);
         z = z > 0.008856 ? Math.pow(z, 1/3) : (7.787 * z) + (16 / 116);
 
-        return {
-            L: (116 * y) - 16,
-            a: 500 * (x - y),
-            b: 200 * (y - z)
-        };
+        return { L: (116 * y) - 16, a: 500 * (x - y), b: 200 * (y - z) };
     }
 
-    // 2. Extracción de color de la Esclerótica (Blanco del ojo)
     function analyzeROI(imageData, eyePoints) {
         let rSum = 0, gSum = 0, bSum = 0, count = 0;
-        
-        // Tomamos el punto central del ojo y miramos un poco hacia la izquierda/derecha
-        // (Esto es una aproximación rápida para no procesar toda la malla)
         let cx = eyePoints[0].x, cy = eyePoints[0].y; 
         
-        // Analizamos un cuadro de 10x10 px en la zona blanca
         for(let dx = -15; dx < -5; dx++) {
             for(let dy = -5; dy < 5; dy++) {
                 let px = Math.floor(cx + dx);
                 let py = Math.floor(cy + dy);
-                let idx = (py * imageData.width + px) * 4;
+                if (px < 0 || py < 0 || px >= imageData.width || py >= imageData.height) continue;
                 
-                // Filtramos píxeles muy oscuros (pestañas) o muy brillantes (reflejos)
-                if(imageData.data[idx] > 50 && imageData.data[idx] < 240) {
-                    rSum += imageData.data[idx];
-                    gSum += imageData.data[idx+1];
-                    bSum += imageData.data[idx+2];
+                let idx = (py * imageData.width + px) * 4;
+                if(imageData.data[idx] > 50 && imageData.data[idx] < 245) {
+                    rSum += imageData.data[idx]; gSum += imageData.data[idx+1]; bSum += imageData.data[idx+2];
                     count++;
                 }
             }
         }
-        
         if (count === 0) return {L: 0, a: 0, b: 0};
         return rgbToLab(rSum/count, gSum/count, bSum/count);
     }
 
-    // 3. Inicialización del Hardware y Modelo
-    async function initSystem() {
-        video = document.getElementById('video');
-        canvas = document.getElementById('output-canvas');
-        ctx = canvas.getContext('2d', { willReadFrequently: true });
+    // 2. HARDWARE: Detección de Cámaras y Microscopio
+    async function getCameras() {
+        try {
+            await navigator.mediaDevices.getUserMedia({ video: true }); // Pedir permiso
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const videoDevices = devices.filter(d => d.kind === 'videoinput');
+            
+            cameraSelector.innerHTML = '';
+            videoDevices.forEach((device, index) => {
+                const option = document.createElement('option');
+                option.value = device.deviceId;
+                option.text = device.label || `Cámara USB/Interna ${index + 1}`;
+                cameraSelector.appendChild(option);
+            });
 
-        // Activar cámara (buscando la mejor resolución)
-        const stream = await navigator.mediaDevices.getUserMedia({ 
-            video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } 
-        });
-        video.srcObject = stream;
-        
-        await new Promise((resolve) => { video.onloadedmetadata = () => resolve(video); });
-        
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-
-        setStatus("Cargando IA...", "var(--amber)", "rgba(245,166,35,0.1)");
-
-        // Cargar MediaPipe (Face Mesh)
-        const model = faceLandmarksDetection.SupportedModels.MediaPipeFaceMesh;
-        const detectorConfig = { runtime: 'tfjs', refineLandmarks: true, maxFaces: 1 };
-        detector = await faceLandmarksDetection.createDetector(model, detectorConfig);
-
-        setStatus("Sistema Listo", "var(--teal)", "rgba(0,212,168,0.1)");
-        document.getElementById('btnScan').disabled = false;
-        
-        // Iniciar loop visual "pasivo"
-        requestAnimationFrame(renderLoop);
+            cameraSelector.addEventListener('change', () => startCamera(cameraSelector.value));
+            if (videoDevices.length > 0) await startCamera(videoDevices[0].deviceId);
+            
+            // Cargar modelo de IA en background
+            loadAI();
+        } catch (error) {
+            setStatus("Error de Cámara", "var(--red)", "rgba(255,77,109,0.1)");
+        }
     }
 
-    // 4. El Cerebro: Bucle de Análisis
+    async function startCamera(deviceId) {
+        if (currentStream) currentStream.getTracks().forEach(track => track.stop());
+
+        const isFrontCamera = cameraSelector.options[cameraSelector.selectedIndex].text.toLowerCase().includes('front');
+        video = document.getElementById('video');
+        video.style.transform = isFrontCamera ? 'scaleX(-1)' : 'scaleX(1)'; // Espejo solo para selfie
+
+        const constraints = { video: { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } } };
+        try {
+            currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+            video.srcObject = currentStream;
+            await new Promise((resolve) => { video.onloadedmetadata = () => resolve(video); });
+            canvas = document.getElementById('output-canvas');
+            ctx = canvas.getContext('2d', { willReadFrequently: true });
+            canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+        } catch (e) { console.error("Fallo al iniciar sensor", e); }
+    }
+
+    // 3. IA: Cargar Face Mesh con Manejo de Errores
+async function loadAI() {
+    try {
+        setStatus("Cargando Modelos...", "var(--amber)", "rgba(245,166,35,0.1)");
+        
+        const model = faceLandmarksDetection.SupportedModels.MediaPipeFaceMesh;
+        
+        // Acá es donde se suele colgar. Le agregamos un await más seguro.
+        detector = await faceLandmarksDetection.createDetector(model, { 
+            runtime: 'tfjs', 
+            refineLandmarks: true, 
+            maxFaces: 1 
+        });
+        
+        setStatus("Listo para Escanear", "var(--teal)", "rgba(0,212,168,0.1)");
+        document.getElementById('btnScan').disabled = false;
+        document.getElementById('btnSpectral').disabled = false;
+        
+        requestAnimationFrame(renderLoop); // Bucle en standby
+        
+    } catch (error) {
+        console.error("Error al cargar la IA:", error);
+        
+        // Mostrar el error en la pantalla del celular
+        document.getElementById('alertBox').style.display = "block";
+        document.getElementById('alertTitle').innerText = "❌ Error Crítico de IA";
+        document.getElementById('alertTitle').style.color = "var(--red)";
+        document.getElementById('alertBox').style.borderColor = "var(--red)";
+        document.getElementById('alertBox').style.background = "rgba(255,77,109,0.1)";
+        document.getElementById('alertMsg').innerHTML = `Detalle técnico: <br><span style="font-family:monospace; color:#ff4d6d">${error.message}</span>`;
+        
+        setStatus("Fallo en IA", "var(--red)", "transparent");
+    }
+}
+
+    // 4. BUCLE ACTIVO
     async function renderLoop() {
-        // Dibujamos el video en el canvas invisible para leer los píxeles
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        if (video && video.readyState === 4) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            // Si es cámara frontal, dibujamos volteado internamente para la IA
+            const isFrontCamera = video.style.transform === 'scaleX(-1)';
+            if (isFrontCamera) {
+                ctx.save(); ctx.scale(-1, 1); ctx.translate(-canvas.width, 0);
+            }
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            if (isFrontCamera) ctx.restore();
 
-        if (isScanning && detector) {
-            const faces = await detector.estimateFaces(canvas);
-            
-            if (faces.length > 0) {
-                document.getElementById('crosshair').style.borderColor = "var(--teal)";
-                const keypoints = faces[0].keypoints;
-                const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-                
-                // Índices aproximados del ojo izquierdo en MediaPipe
-                const leftEye = [keypoints[33], keypoints[133]]; 
-                const labColor = analyzeROI(imageData, leftEye);
+            if (isScanning && detector) {
+                const faces = await detector.estimateFaces(canvas);
+                if (faces.length > 0) {
+                    document.getElementById('crosshair').style.borderColor = "var(--teal)";
+                    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                    const leftEye = [faces[0].keypoints[33], faces[0].keypoints[133]]; 
+                    const labColor = analyzeROI(imageData, leftEye);
 
-                // Acumulamos historial para promediar y evitar ruido
-                historyL.push(labColor.L); historyA.push(labColor.a); historyB.push(labColor.b);
-                if (historyL.length > 20) { historyL.shift(); historyA.shift(); historyB.shift(); }
+                    historyL.push(labColor.L); historyA.push(labColor.a); historyB.push(labColor.b);
+                    if (historyL.length > 20) { historyL.shift(); historyA.shift(); historyB.shift(); }
 
-                const avgL = historyL.reduce((a, b) => a + b, 0) / historyL.length;
-                const avgA = historyA.reduce((a, b) => a + b, 0) / historyA.length;
-                const avgB = historyB.reduce((a, b) => a + b, 0) / historyB.length;
+                    const avgA = historyA.reduce((a, b) => a + b, 0) / historyA.length;
+                    const avgB = historyB.reduce((a, b) => a + b, 0) / historyB.length;
 
-                // Actualizar UI
-                updateUI(avgL, avgA, avgB);
+                    updateUI(
+                        historyL.reduce((a, b) => a + b, 0) / historyL.length, 
+                        avgA, avgB
+                    );
 
-                // CHEQUEO CLÍNICO DE ANOMALÍAS
-                scanFrames++;
-                if (scanFrames > 30) { // Esperamos 1 segundo para estabilizar la luz
-                    checkAnomalies(avgA, avgB);
+                    scanFrames++;
+                    if (scanFrames > 30) checkAnomalies(avgA, avgB);
+                } else {
+                    document.getElementById('crosshair').style.borderColor = "rgba(255,255,255,0.2)";
                 }
-            } else {
-                document.getElementById('crosshair').style.borderColor = "var(--red)";
-                setStatus("No detecto rostro", "var(--amber)", "transparent");
             }
         }
-        
         requestAnimationFrame(renderLoop);
     }
 
-    // 5. Lógica de Disparo (Alerta)
-    function checkAnomalies(a, b) {
-        let isAnomalous = false;
-        let msg = "";
+    // 5. ESCANEO MULTIESPECTRAL
+    async function triggerSpectralScan() {
+        if (!detector) return;
+        isScanning = false;
+        document.getElementById('scanLine').style.display = "none";
+        setStatus("Secuencia Espectral...", "var(--blue)", "rgba(74,158,255,0.1)");
+        screenFlash.style.display = "block";
 
-        if (b > UMBRAL_ICTERICIA) {
-            isAnomalous = true;
-            msg += `Nivel b* (${b.toFixed(1)}) anormalmente alto. Posible patrón ictérico (Hepático).<br>`;
-            document.getElementById('val-b').style.color = "var(--amber)";
+        const colors = [
+            { name: "Verde (Capilares Superficiales)", hex: "#00FF00" },
+            { name: "Rojo (Tejido Profundo)", hex: "#FF0000" },
+            { name: "Azul (Contraste Oximetría)", hex: "#0000FF" }
+        ];
+
+        let logMsg = "<strong>Firmas Obtenidas:</strong><br>";
+
+        for (let color of colors) {
+            screenFlash.style.background = color.hex;
+            document.getElementById('alertBox').style.display = "block";
+            document.getElementById('alertMsg').innerHTML = `Exponiendo a longitud de onda: <span style="color:${color.hex}">${color.name}</span>`;
+            
+            await new Promise(r => setTimeout(r, 600)); // Esperar exposición
+            
+            const faces = await detector.estimateFaces(canvas);
+            if (faces.length > 0) {
+                const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const leftEye = [faces[0].keypoints[33], faces[0].keypoints[133]];
+                const res = analyzeROI(imgData, leftEye);
+                logMsg += `[${color.hex}] Rebote L*:${res.L.toFixed(1)} a*:${res.a.toFixed(1)} b*:${res.b.toFixed(1)}<br>`;
+            } else {
+                logMsg += `[${color.hex}] Error: Ojo perdido.<br>`;
+            }
         }
+
+        screenFlash.style.display = "none";
+        screenFlash.style.background = "transparent";
         
-        if (a < UMBRAL_ANEMIA) {
-            isAnomalous = true;
-            msg += `Nivel a* (${a.toFixed(1)}) muy bajo. Vasoconstricción o deficiencia hemoglobínica.<br>`;
-            document.getElementById('val-a').style.color = "var(--amber)";
-        }
+        setStatus("Análisis Completado", "var(--teal)", "rgba(0,212,168,0.1)");
+        document.getElementById('alertTitle').innerText = "🔬 Resultados Multiespectrales";
+        document.getElementById('alertTitle').style.color = "var(--blue)";
+        document.getElementById('alertBox').style.borderColor = "var(--blue)";
+        document.getElementById('alertBox').style.background = "rgba(74,158,255,0.1)";
+        document.getElementById('alertMsg').innerHTML = logMsg + "<br><em>Nota técnica: Enviar array a Firestore para procesamiento.</em>";
+    }
 
-        if (isAnomalous) {
+    // 6. UTILIDADES UI
+    function checkAnomalies(a, b) {
+        let alert = false; let msg = "";
+        if (b > UMBRAL_ICTERICIA) { alert = true; msg += `b* (${b.toFixed(1)}) alto: Observar función hepática.<br>`; document.getElementById('val-b').style.color = "var(--amber)"; }
+        if (a < UMBRAL_ANEMIA) { alert = true; msg += `a* (${a.toFixed(1)}) bajo: Evaluar hemoglobina.<br>`; document.getElementById('val-a').style.color = "var(--amber)"; }
+        if (alert) {
             stopScan();
             document.getElementById('alertBox').style.display = "block";
+            document.getElementById('alertTitle').innerText = "⚠️ Anomalía Detectada";
+            document.getElementById('alertTitle').style.color = "var(--amber)";
+            document.getElementById('alertBox').style.borderColor = "var(--amber)";
+            document.getElementById('alertBox').style.background = "rgba(245,166,35,0.1)";
             document.getElementById('alertMsg').innerHTML = msg;
-            setStatus("ANOMALÍA DETECTADA", "var(--red)", "rgba(255,77,109,0.1)");
-            document.getElementById('crosshair').style.borderColor = "var(--red)";
+            setStatus("Alerta Clínica", "var(--red)", "rgba(255,77,109,0.1)");
         }
     }
 
-    // --- Controladores UI ---
     function startAutoScan() {
-        isScanning = true;
-        scanFrames = 0;
-        historyL = []; historyA = []; historyB = [];
+        isScanning = true; scanFrames = 0; historyL = []; historyA = []; historyB = [];
         document.getElementById('scanLine').style.display = "block";
         document.getElementById('alertBox').style.display = "none";
-        setStatus("Escaneando...", "var(--teal)", "transparent");
-        
-        // Reseteo colores UI
+        setStatus("Analizando...", "var(--teal)", "transparent");
         ['val-l', 'val-a', 'val-b'].forEach(id => document.getElementById(id).style.color = "var(--text)");
     }
 
-    function stopScan() {
-        isScanning = false;
-        document.getElementById('scanLine').style.display = "none";
-    }
-
+    function stopScan() { isScanning = false; document.getElementById('scanLine').style.display = "none"; }
+    
     function resetSystem() {
-        stopScan();
-        document.getElementById('alertBox').style.display = "none";
-        document.getElementById('val-l').innerText = "--";
-        document.getElementById('val-a').innerText = "--";
-        document.getElementById('val-b').innerText = "--";
-        document.getElementById('crosshair').style.borderColor = "rgba(255,255,255,0.2)";
-        setStatus("Sistema Listo", "var(--teal)", "rgba(0,212,168,0.1)");
+        stopScan(); document.getElementById('alertBox').style.display = "none";
+        ['val-l', 'val-a', 'val-b'].forEach(id => document.getElementById(id).innerText = "--");
+        setStatus("Standby", "var(--teal)", "rgba(0,212,168,0.1)");
     }
 
     function updateUI(L, a, b) {
@@ -292,8 +351,8 @@
         el.innerText = text; el.style.color = color; el.style.borderColor = color; el.style.background = bg;
     }
 
-    // Arrancar la magia
-    initSystem();
+    // ARRANQUE
+    window.onload = getCameras;
 </script>
 
 </body>
